@@ -124,8 +124,10 @@
                 <h3 class="text-xs text-muted uppercase tracking-wide mb-2.5 mt-4">Antrean Menunggu</h3>
                 <div v-if="waitingList.length===0" class="text-muted text-center py-5 text-sm">Belum ada antrean.</div>
                 <div v-for="b in waitingList" :key="b.id" class="bg-surface mb-2.5 p-3 rounded-xl border border-border border-l-4 border-l-accent">
-                    <div class="font-semibold">{{ svcName(b.serviceId) }}</div>
-                    <div class="text-sm text-muted mt-0.5">{{ b.customerPhone }} - {{ b.time }}<span v-if="b.barberId"> - {{ barName(b.barberId) }}</span></div>
+                    <div class="font-semibold">{{ svcName(b) }}</div>
+                    <div v-if="b.packageDesc" class="text-xs text-muted mt-0.5">{{ b.packageDesc }}</div>
+                    <div class="text-sm text-muted mt-0.5"><span v-if="b.customerName" class="text-[#e6e8ec] font-medium">{{ b.customerName }}</span> {{ b.customerPhone }} - {{ b.time }}</div>
+                    <div class="text-xs font-bold text-accent mt-1">{{ Utils.formatRp(bkPrice(b)) }}</div>
                     <div v-if="b.note" class="text-xs text-muted mt-1">Catatan: {{ b.note }}</div>
                     <div class="flex flex-wrap gap-2 mt-2.5">
                         <button @click="doComplete(b.id)" class="px-3.5 py-2.5 rounded-xl bg-accent2 text-white text-sm font-semibold border-0 cursor-pointer active:scale-95">Selesai</button>
@@ -143,8 +145,10 @@
                     class="w-full px-4 py-3.5 rounded-xl bg-surface border border-border text-[#e6e8ec] text-base mb-4 focus:border-accent focus:outline-none">
                 <div v-if="schedList.length===0" class="text-muted text-center py-5 text-sm">Tidak ada booking di tanggal ini.</div>
                 <div v-for="b in schedList" :key="b.id" :class="['bg-surface mb-2.5 p-3 rounded-xl border border-border border-l-4', b.status==='done'?'border-l-accent2':(b.status==='cancel'?'border-l-danger opacity-60':'border-l-accent')]">
-                    <div class="font-semibold">{{ svcName(b.serviceId) }} <span v-html="stBadge(b.status)"></span></div>
-                    <div class="text-sm text-muted mt-0.5">{{ b.customerPhone }} - {{ b.time }}<span v-if="b.barberId"> - {{ barName(b.barberId) }}</span></div>
+                    <div class="font-semibold">{{ svcName(b) }} <span v-html="stBadge(b.status)"></span></div>
+                    <div v-if="b.packageDesc" class="text-xs text-muted mt-0.5">{{ b.packageDesc }}</div>
+                    <div class="text-sm text-muted mt-0.5"><span v-if="b.customerName" class="text-[#e6e8ec] font-medium">{{ b.customerName }}</span> {{ b.customerPhone }} - {{ b.time }}</div>
+                    <div class="text-xs font-bold text-accent mt-1">{{ Utils.formatRp(bkPrice(b)) }}</div>
                     <div v-if="b.note" class="text-xs text-muted mt-1">Catatan: {{ b.note }}</div>
                     <div class="flex flex-wrap gap-2 mt-2.5">
                         <button v-if="b.status==='waiting'" @click="doComplete(b.id)" class="px-3.5 py-2.5 rounded-xl bg-accent2 text-white text-sm font-semibold border-0 cursor-pointer">Selesai</button>
@@ -155,11 +159,11 @@
                 </div>
                 <div v-for="b in schedList" :key="'pay-'+b.id">
                     <div v-if="b.status==='done'" class="flex items-center gap-2 -mt-2 mb-3 ml-2 flex-wrap">
-                        <span :class="['text-xs font-semibold px-2 py-0.5 rounded', b.free?'bg-green-900/30 text-accent2':(b.paid?'bg-green-900/30 text-accent2':'bg-red-900/30 text-danger')]">{{ b.free ? 'Gratis (Loyalty)' : (b.paid ? 'Lunas ('+(b.method||'Tunai')+')' : 'Belum') }}</span>
+                        <span :class="['text-xs font-semibold px-2 py-0.5 rounded', b.free?'bg-green-900/30 text-accent2':(b.paid?'bg-green-900/30 text-accent2':'bg-red-900/30 text-danger')]">{{ b.free ? 'Gratis (Loyalty)' : (b.paid ? 'Lunas ('+(b.payLabel||'Tunai')+')' : 'Belum') }}</span>
                         <template v-if="!b.free">
-                            <button @click="doUpdatePay(b.id, !b.paid, b.method||'Tunai')" :class="['text-xs px-3 py-1.5 rounded-xl border cursor-pointer', b.paid?'bg-surface2 text-muted border-border':'bg-accent2 text-white border-accent2']">{{ b.paid ? 'Tandai Belum' : 'Tandai Lunas' }}</button>
-                            <select v-model="b.method" @change="doUpdatePay(b.id, b.paid, b.method||'Tunai')" class="text-xs px-2 py-1.5 rounded-xl bg-surface border border-border text-[#e6e8ec] cursor-pointer max-w-[110px]">
-                                <option v-for="m in payMethods" :key="m" :value="m">{{ m }}</option>
+                            <button @click="doUpdatePay(b.id, !b.paid, b.payMethod||'tunai')" :class="['text-xs px-3 py-1.5 rounded-xl border cursor-pointer', b.paid?'bg-surface2 text-muted border-border':'bg-accent2 text-white border-accent2']">{{ b.paid ? 'Tandai Belum' : 'Tandai Lunas' }}</button>
+                            <select v-model="b.payMethod" @change="doUpdatePay(b.id, b.paid, b.payMethod||'tunai')" class="text-xs px-2 py-1.5 rounded-xl bg-surface border border-border text-[#e6e8ec] cursor-pointer max-w-[110px]">
+                                <option v-for="m in payMethods" :key="m.id" :value="m.id">{{ m.label }}</option>
                             </select>
                         </template>
                     </div>
@@ -192,7 +196,7 @@
                 <div class="flex gap-2 mb-3">
                     <select v-model="reportPayFilter" class="flex-1 px-3 py-2.5 rounded-xl bg-surface border border-border text-[#e6e8ec] text-sm cursor-pointer">
                         <option value="all">Semua metode</option>
-                        <option v-for="m in payMethods" :key="m" :value="m">{{ m }}</option>
+                        <option v-for="m in payMethods" :key="m.id" :value="m.label">{{ m.label }}</option>
                     </select>
                 </div>
                 <div v-if="reportUnpaidFilt.length>0" class="mb-4">
@@ -200,17 +204,17 @@
                     <div v-for="b in reportUnpaidFilt" :key="b.id" class="bg-surface p-3 rounded-xl border border-border mb-2 border-l-4 border-l-danger">
                         <div class="flex justify-between items-start">
                             <div>
-                                <div class="font-semibold text-sm">{{ svcName(b.serviceId) }}</div>
-                                <div class="text-xs text-muted mt-0.5">{{ b.customerPhone }} - {{ b.date }} {{ b.time }}</div>
+                                <div class="font-semibold text-sm">{{ svcName(b) }}</div>
+                                <div class="text-xs text-muted mt-0.5"><span v-if="b.customerName" class="text-[#e6e8ec]">{{ b.customerName }}</span> {{ b.customerPhone }} - {{ b.date }} {{ b.time }}</div>
                             </div>
                             <div class="text-right">
-                                <div class="font-bold text-danger text-sm">{{ Utils.formatRp(b.price) }}</div>
+                                <div class="font-bold text-danger text-sm">{{ Utils.formatRp(bkPrice(b)) }}</div>
                             </div>
                         </div>
                         <div class="flex gap-2 mt-2">
-                            <button @click="doUpdatePay(b.id, true, b.method||'Tunai')" class="text-xs px-3 py-1.5 rounded-xl bg-accent2 text-white border-0 cursor-pointer flex items-center gap-1"><span v-html="ICONS.check"></span>Bayar</button>
-                            <select v-model="b.method" @change="doUpdatePay(b.id, true, b.method||'Tunai')" class="text-xs px-2 py-1.5 rounded-xl bg-surface border border-border text-[#e6e8ec] cursor-pointer max-w-[110px]">
-                                <option v-for="m in payMethods" :key="m" :value="m">{{ m }}</option>
+                            <button @click="doUpdatePay(b.id, true, b.payMethod||'tunai')" class="text-xs px-3 py-1.5 rounded-xl bg-accent2 text-white border-0 cursor-pointer flex items-center gap-1"><span v-html="ICONS.check"></span>Bayar</button>
+                            <select v-model="b.payMethod" @change="doUpdatePay(b.id, true, b.payMethod||'tunai')" class="text-xs px-2 py-1.5 rounded-xl bg-surface border border-border text-[#e6e8ec] cursor-pointer max-w-[110px]">
+                                <option v-for="m in payMethods" :key="m.id" :value="m.id">{{ m.label }}</option>
                             </select>
                         </div>
                     </div>
@@ -232,7 +236,7 @@
                     <div>
                         <div class="font-semibold">{{ c.name || c.phone }}</div>
                         <div v-if="c.name" class="text-xs text-muted">{{ c.phone }}</div>
-                        <div class="text-xs text-muted mt-1">{{ c.visitCount||0 }} kunjungan - {{ c.favServiceId ? svcName(c.favServiceId) : '-' }}</div>
+                        <div class="text-xs text-muted mt-1">{{ c.visitCount||0 }} kunjungan</div>
                         <div><span v-if="getLoyal(c).freeAvailable" class="text-xs px-2 py-0.5 rounded bg-green-900/30 text-accent2">1 Gratis</span><span v-else class="text-xs px-2 py-0.5 rounded bg-yellow-900/30 text-amber">Stempel {{ getLoyal(c).stamps }}/10</span></div>
                     </div>
                     <button @click="viewCust(c.phone)" class="px-3 py-2 rounded-xl bg-surface2 text-[#e6e8ec] text-sm border border-border cursor-pointer">Detail</button>
@@ -246,24 +250,41 @@
                     <input v-model="bkPhone" list="custList" type="tel" placeholder="Nomor HP Pelanggan" required
                         class="w-full px-4 py-3.5 rounded-xl bg-surface border border-border text-[#e6e8ec] text-base focus:border-accent focus:outline-none">
                     <datalist id="custList"><option v-for="c in state.customers" :key="c.phone" :value="c.phone" :label="c.name?c.name+' ('+c.phone+')':''"></option></datalist>
-                    <select v-model="bkService" required
+                    <input v-model="bkName" type="text" placeholder="Nama Pelanggan (opsional)"
                         class="w-full px-4 py-3.5 rounded-xl bg-surface border border-border text-[#e6e8ec] text-base focus:border-accent focus:outline-none">
-                        <option value="" disabled>Pilih Layanan</option><option v-for="s in state.services" :key="s.id" :value="s.id">{{ s.name }} - {{ Utils.formatRp(s.price) }}</option>
-                    </select>
-                    <label class="text-xs text-muted font-semibold block">Request Barber</label>
-                    <select v-model="bkBarber" required
-                        class="w-full px-4 py-3.5 rounded-xl bg-surface border border-border text-[#e6e8ec] text-base focus:border-accent focus:outline-none">
-                        <option value="" disabled>Pilih Barber</option><option v-for="b in state.barbers" :key="b.id" :value="b.id">{{ b.name }}</option>
-                    </select>
                     <input v-model="bkDate" type="date" required
                         class="w-full px-4 py-3.5 rounded-xl bg-surface border border-border text-[#e6e8ec] text-base focus:border-accent focus:outline-none">
+                    <label class="text-xs text-muted font-semibold block">Pilih Paket</label>
+                    <div class="space-y-2">
+                        <label v-for="p in packages" :key="p.id" :class="['flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors', bkPackage === p.id ? 'bg-accent/10 border-accent' : 'bg-surface border-border']">
+                            <input type="radio" :value="p.id" v-model="bkPackage" name="package" class="accent-accent w-4 h-4 mt-0.5">
+                            <div class="flex-1">
+                                <div class="text-sm font-semibold">{{ p.name }}</div>
+                                <div class="text-xs text-muted">{{ p.desc }}</div>
+                                <div class="text-xs font-bold text-accent mt-1">{{ Utils.formatRp(p.price) }}</div>
+                            </div>
+                        </label>
+                    </div>
+                    <label class="text-xs text-muted font-semibold block">Metode Pembayaran</label>
+                    <div class="space-y-1.5">
+                        <div class="text-[11px] text-accent uppercase tracking-wider font-bold mt-1">Tunai / Ditempat</div>
+                        <label v-for="m in payMethods.filter(function(m){return m.group==='offline'})" :key="m.id" :class="['flex items-center gap-2.5 px-3 py-2.5 rounded-xl border cursor-pointer transition-colors', bkPayMethod === m.id ? 'bg-accent/10 border-accent' : 'bg-surface border-border']">
+                            <input type="radio" :value="m.id" v-model="bkPayMethod" name="payMethod" class="accent-accent w-4 h-4">
+                            <span class="text-sm">{{ m.label }}</span>
+                        </label>
+                        <div class="text-[11px] text-accent uppercase tracking-wider font-bold mt-2">Pembayaran Online</div>
+                        <label v-for="m in payMethods.filter(function(m){return m.group==='online'})" :key="m.id" :class="['flex items-center gap-2.5 px-3 py-2.5 rounded-xl border cursor-pointer transition-colors', bkPayMethod === m.id ? 'bg-accent/10 border-accent' : 'bg-surface border-border']">
+                            <input type="radio" :value="m.id" v-model="bkPayMethod" name="payMethod" class="accent-accent w-4 h-4">
+                            <span class="text-sm">{{ m.label }}</span>
+                        </label>
+                    </div>
                     <select v-model="bkTime" required
                         class="w-full px-4 py-3.5 rounded-xl bg-surface border border-border text-[#e6e8ec] text-base focus:border-accent focus:outline-none">
                         <option v-for="t in timeSlots" :key="t" :value="t">{{ t }}</option>
                     </select>
                     <input v-model="bkNote" type="text" placeholder="Catatan (opsional)"
                         class="w-full px-4 py-3.5 rounded-xl bg-surface border border-border text-[#e6e8ec] text-base focus:border-accent focus:outline-none">
-                    <button type="submit" class="w-full py-3.5 rounded-xl bg-accent text-white font-semibold text-base border-0 cursor-pointer active:scale-95">{{ isEditing ? 'Update Booking' : 'Buat Booking' }}</button>
+                    <button @click.prevent="submitBook" class="w-full py-3.5 rounded-xl bg-accent text-white font-semibold text-base border-0 cursor-pointer active:scale-95">{{ isEditing ? 'Update Booking' : 'Buat Booking' }}</button>
                 </form>
                 <div class="mt-4 p-3.5 bg-surface rounded-xl border border-border">
                     <label class="text-xs text-muted font-semibold block mb-2">Bagikan Link Booking</label>
@@ -285,7 +306,7 @@
                 </div>
                 <h3 class="text-xs text-muted uppercase tracking-wide mb-2.5">Riwayat</h3>
                 <div v-for="b in custDetHist" :key="b.id" :class="['bg-surface p-3 rounded-xl border border-border mb-2 border-l-4',b.status==='done'?'border-l-accent2':'border-l-accent']">
-                    <div class="font-semibold">{{ svcName(b.serviceId) }}</div>
+                    <div class="font-semibold">{{ svcName(b) }}</div>
                     <div class="text-xs text-muted mt-0.5">{{ Utils.fmtDate(b.date) }} {{ b.time }} - {{ b.status==='done'?(b.paid?'Lunas':'Belum'):'Menunggu' }}</div>
                 </div>
                 <div v-if="custDetHist.length===0" class="text-muted text-center py-5 text-sm">Belum ada riwayat.</div>

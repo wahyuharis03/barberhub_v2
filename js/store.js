@@ -125,10 +125,6 @@
     }
 
     function deleteService(id) {
-        var bookings = state.bookings
-        for (var i = 0; i < bookings.length; i++) {
-            if (bookings[i].serviceId === id) { showToast('Layanan masih dipakai di booking'); return }
-        }
         state.services = state.services.filter(function (x) { return x.id !== id })
         DB.delete('services', id)
         showToast('Layanan dihapus')
@@ -165,30 +161,37 @@
     }
 
     function addBooking(data) {
-        var clash = Utils.checkClash(state.bookings, data.barberId, data.date, data.time)
-        if (clash) {
-            showToast('Barber sudah ada jadwal di jam ini')
-            return false
+        if (data.barberId) {
+            var clash = Utils.checkClash(state.bookings, data.barberId, data.date, data.time)
+            if (clash) {
+                showToast('Barber sudah ada jadwal di jam ini')
+                return false
+            }
         }
 
         var bk = {
             id: Utils.genId(),
+            customerName: data.customerName || '',
             customerPhone: data.customerPhone,
-            serviceId: data.serviceId,
-            barberId: data.barberId,
+            packageId: data.packageId || '',
+            packageName: data.packageName || '',
+            packageDesc: data.packageDesc || '',
+            packagePrice: Number(data.packagePrice) || 0,
+            payMethod: data.payMethod || '',
+            payLabel: data.payLabel || '',
+            barberId: data.barberId || '',
             date: data.date,
             time: data.time,
             status: 'waiting',
             paid: false,
-            method: null,
             note: data.note || '',
             free: false,
             createdAt: Date.now()
         }
         state.bookings.push(bk)
         DB.put('bookings', bk)
-        upsertCustomer(data.customerPhone, data.serviceId)
-        setCustomerPrefBarber(data.customerPhone, data.barberId)
+        if (data.customerName) updateCustomerDetail(data.customerPhone, data.customerName, '')
+        if (data.barberId) setCustomerPrefBarber(data.customerPhone, data.barberId)
 
         if (!navigator.onLine) {
             Sync.enqueue({ type: 'create', store: 'bookings', data: bk })
@@ -202,9 +205,15 @@
         for (var i = 0; i < state.bookings.length; i++) {
             if (state.bookings[i].id === id) {
                 var bk = state.bookings[i]
+                bk.customerName = data.customerName || bk.customerName || ''
                 bk.customerPhone = data.customerPhone
-                bk.serviceId = data.serviceId
-                bk.barberId = data.barberId
+                bk.packageId = data.packageId || bk.packageId || ''
+                bk.packageName = data.packageName || bk.packageName || ''
+                bk.packageDesc = data.packageDesc || bk.packageDesc || ''
+                bk.packagePrice = Number(data.packagePrice || bk.packagePrice) || 0
+                bk.payMethod = data.payMethod || bk.payMethod || ''
+                bk.payLabel = data.payLabel || bk.payLabel || ''
+                bk.barberId = data.barberId || bk.barberId || ''
                 bk.date = data.date
                 bk.time = data.time
                 bk.note = data.note || ''
@@ -220,9 +229,11 @@
             if (state.bookings[i].id === id) {
                 var b = state.bookings[i]
                 b.paid = paid
-                b.method = method || 'Tunai'
+                if (method) {
+                    b.payMethod = method
+                }
                 DB.put('bookings', b)
-                showToast(paid ? 'Lunas (' + b.method + ')' : 'Tandai belum')
+                showToast(paid ? 'Lunas' : 'Tandai belum')
                 return
             }
         }
@@ -237,7 +248,7 @@
         DB.delete('bookings', id)
 
         if (bk && bk.status === 'done' && bk.customerPhone) {
-            removeLoyaltyOnDelete(bk.customerPhone, bk.serviceId, !!bk.free)
+            removeLoyaltyOnDelete(bk.customerPhone, !!bk.free)
         }
         showToast('Dihapus')
     }
@@ -248,15 +259,16 @@
             if (b.id === id) {
                 b.status = 'done'
                 b.paid = true
-                b.method = 'tunai'
+                if (!b.payMethod) { b.payMethod = 'tunai'; b.payLabel = 'Tunai' }
 
-                var ev = evaluateLoyalty(b.customerPhone, b.serviceId)
+                var ev = evaluateLoyalty(b.customerPhone)
                 if (ev.freeAvailable) {
                     redeemFree(b.customerPhone)
                     b.free = true
-                    b.method = 'loyalty'
+                    b.payMethod = 'loyalty'
+                    b.payLabel = 'Loyalty (Gratis)'
                 } else {
-                    var r = addStamp(b.customerPhone, b.serviceId)
+                    var r = addStamp(b.customerPhone)
                     if (r.earnedFree) showToast('Stempel 10/10! 1 potongan gratis')
                 }
 
@@ -282,7 +294,10 @@
         for (var i = 0; i < state.bookings.length; i++) {
             if (state.bookings[i].id === id) {
                 state.bookings[i].paid = !state.bookings[i].paid
-                if (state.bookings[i].paid && !state.bookings[i].method) state.bookings[i].method = 'tunai'
+                if (state.bookings[i].paid && !state.bookings[i].payMethod) {
+                    state.bookings[i].payMethod = 'tunai'
+                    state.bookings[i].payLabel = 'Tunai'
+                }
                 DB.put('bookings', state.bookings[i])
                 return
             }
@@ -322,11 +337,9 @@
         DB.put('customers', ref.cust)
     }
 
-    function addStamp(phone, serviceId) {
+    function addStamp(phone) {
         var ref = getCustomerRef(phone)
         if (!ref) return { earnedFree: false }
-        var svc = getServiceById(serviceId)
-        if (!svc || !svc.loyalty) return { earnedFree: false }
         ref.cust.stamps = (ref.cust.stamps || 0) + 1
         var earned = false
         if (ref.cust.stamps >= 10) {
@@ -346,25 +359,21 @@
         DB.put('customers', ref.cust)
     }
 
-    function evaluateLoyalty(phone, serviceId) {
+    function evaluateLoyalty(phone) {
         var ref = getCustomerRef(phone)
         if (!ref) return { freeAvailable: false }
-        var svc = getServiceById(serviceId)
-        return { freeAvailable: !!ref.cust.freeAvailable && !!(svc && svc.loyalty) }
+        return { freeAvailable: !!ref.cust.freeAvailable }
     }
 
     function getLoyalty(cust) {
         return { stamps: (cust && cust.stamps) || 0, freeAvailable: !!(cust && cust.freeAvailable) }
     }
 
-    function removeLoyaltyOnDelete(phone, serviceId, wasFree) {
+    function removeLoyaltyOnDelete(phone, wasFree) {
         var ref = getCustomerRef(phone)
         if (!ref) return
         if (wasFree) ref.cust.freeAvailable = true
-        else {
-            var svc = getServiceById(serviceId)
-            if (svc && svc.loyalty) ref.cust.stamps = Math.max(0, (ref.cust.stamps || 0) - 1)
-        }
+        else ref.cust.stamps = Math.max(0, (ref.cust.stamps || 0) - 1)
         DB.put('customers', ref.cust)
     }
 
@@ -384,11 +393,57 @@
         showToast('Pelanggan disimpan')
     }
 
+    function getBookingName(b) {
+        if (b && b.packageName) return b.packageName
+        return '?'
+    }
+
+    function getBookingPrice(b) {
+        if (b && b.packagePrice) return Number(b.packagePrice)
+        return 0
+    }
+
     function getServiceById(id) {
         for (var i = 0; i < state.services.length; i++) {
             if (state.services[i].id === id) return state.services[i]
         }
         return null
+    }
+
+    function migrateBooking(bk) {
+        if (!bk.customerName) bk.customerName = ''
+        if (!bk.barberId) bk.barberId = ''
+        if (!bk.packageId) bk.packageId = ''
+        if (!bk.packageName) bk.packageName = ''
+        if (!bk.packageDesc) bk.packageDesc = ''
+        if (!bk.packagePrice) bk.packagePrice = 0
+        if (!bk.payMethod && bk.method) {
+            bk.payMethod = bk.method === 'loyalty' ? 'loyalty' : (bk.method === 'tunai' ? 'tunai' : bk.method)
+            bk.payLabel = bk.method === 'loyalty' ? 'Loyalty (Gratis)' : (bk.method === 'tunai' ? 'Tunai' : bk.method)
+            delete bk.method
+        }
+        if (!bk.payMethod) { bk.payMethod = ''; bk.payLabel = '' }
+        return bk
+    }
+
+    function getServiceNames(serviceIds) {
+        if (!serviceIds || !serviceIds.length) return '?'
+        var names = []
+        for (var i = 0; i < serviceIds.length; i++) {
+            var s = getServiceById(serviceIds[i])
+            if (s) names.push(s.name)
+        }
+        return names.length ? names.join(', ') : '?'
+    }
+
+    function getBookingPrice(serviceIds) {
+        if (!serviceIds || !serviceIds.length) return 0
+        var total = 0
+        for (var i = 0; i < serviceIds.length; i++) {
+            var s = getServiceById(serviceIds[i])
+            if (s) total += Number(s.price)
+        }
+        return total
     }
 
     function getBarberById(id) {
@@ -417,9 +472,8 @@
             if (b.date < from || b.date > to) continue
             if (b.status !== 'done') continue
 
-            var svc = getServiceById(b.serviceId)
             var bar = getBarberById(b.barberId)
-            var price = b.free ? 0 : (svc ? Number(svc.price) : 0)
+            var price = b.free ? 0 : (b.packagePrice || 0)
 
             if (!daily[b.date]) daily[b.date] = 0
             daily[b.date] += price
@@ -429,9 +483,7 @@
                 count++
 
                 var commPercent = bar ? Number(bar.commissionPercent) : Number(state.settings.commissionDefault || 0)
-                var svcComm = svc ? Number(svc.commissionPercent) : 0
-                var finalComm = svcComm > 0 ? svcComm : commPercent
-                var commission = Math.round(price * finalComm / 100)
+                var commission = b.free ? 0 : Math.round(price * commPercent / 100)
 
                 if (!barberStats[b.barberId]) {
                     barberStats[b.barberId] = { income: 0, count: 0, commission: 0, name: bar ? bar.name : '?' }
@@ -471,20 +523,16 @@
         })
         bookings.sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time) })
 
-        var rows = [['Tanggal', 'Waktu', 'Pelanggan', 'Layanan', 'Barber', 'Harga', 'Komisi', 'Status Bayar', 'Metode']]
+        var rows = [['Tanggal', 'Waktu', 'Pelanggan', 'Nama', 'Paket', 'Harga', 'Status Bayar', 'Metode']]
         for (var i = 0; i < bookings.length; i++) {
             var b = bookings[i]
-            var svc = getServiceById(b.serviceId)
-            var bar = getBarberById(b.barberId)
-            var price = b.free ? 0 : (svc ? svc.price : 0)
-            var commPercent = bar ? Number(bar.commissionPercent) : 0
-            var commission = b.free ? 0 : Math.round(price * commPercent / 100)
+            var price = b.free ? 0 : (b.packagePrice || 0)
 
             rows.push([
                 b.date, b.time, b.customerPhone,
-                svc ? svc.name : '?', bar ? bar.name : '?',
-                price, commission,
-                b.paid ? 'Lunas' : 'Belum', b.method || ''
+                b.customerName || '', b.packageName || '?',
+                price,
+                b.paid ? 'Lunas' : 'Belum', b.payLabel || ''
             ])
         }
 
@@ -537,10 +585,12 @@
 
     function shareBookingLink(booking) {
         var url = generateBookingLink()
-        var svc = getServiceById(booking.serviceId)
-        var text = 'Booking ' + (svc ? svc.name : '') + '\n' +
+        var pkgName = booking.packageName || '?'
+        var price = booking.packagePrice || 0
+        var custName = booking.customerName || ''
+        var text = 'Booking ' + pkgName + (custName ? '\nNama: ' + custName : '') + '\n' +
                    'Tanggal: ' + Utils.fmtDate(booking.date) + ' ' + booking.time + '\n' +
-                   'Harga: ' + Utils.formatRp(svc ? svc.price : 0) + '\n\n' +
+                   'Harga: ' + Utils.formatRp(price) + '\n\n' +
                    'Konfirmasi: ' + url
 
         if (navigator.share) {
@@ -574,7 +624,9 @@
                 }),
                 DB.getAll('services').then(function (d) { state.services = d || [] }),
                 DB.getAll('barbers').then(function (d) { state.barbers = d || [] }),
-                DB.getAll('bookings').then(function (d) { state.bookings = d || [] }),
+                DB.getAll('bookings').then(function (d) {
+                    state.bookings = (d || []).map(migrateBooking)
+                }),
                 DB.getAll('customers').then(function (d) { state.customers = d || [] }),
                 DB.getAll('expenses').then(function (d) { state.expenses = d || [] }),
                 DB.getAll('images').then(function (d) {
@@ -635,6 +687,8 @@
         updateService: updateService,
         deleteService: deleteService,
         getServiceById: getServiceById,
+        getBookingName: getBookingName,
+        getBookingPrice: getBookingPrice,
         addBarber: addBarber,
         updateBarber: updateBarber,
         deleteBarber: deleteBarber,

@@ -1,9 +1,14 @@
 ;(function (global) {
     'use strict'
 
-    function svcName(id) {
-        var s = Store.getServiceById(id)
-        return s ? s.name : '?'
+    function svcName(b) {
+        if (b && b.packageName) return b.packageName
+        return '?'
+    }
+
+    function bkPrice(b) {
+        if (b && b.packagePrice) return Number(b.packagePrice)
+        return 0
     }
 
     function barName(id) {
@@ -98,6 +103,11 @@
                 if (s === 'accountScreen') {
                     prevScreen.value = state.currentScreen
                 }
+                if (s === 'bookingScreen') {
+                    isEditing.value = false; editId.value = null
+                    bkPhone.value = ''; bkName.value = ''; bkPackage.value = ''
+                    bkDate.value = Utils.todayStr(); bkTime.value = '09:00'; bkNote.value = ''
+                }
                 Store.go(s)
             }
 
@@ -119,8 +129,7 @@
                     if (b.status === 'done' && b.date === today) {
                         dn++
                         if (b.paid && !b.free) {
-                            var svc = Store.getServiceById(b.serviceId)
-                            inc += svc ? Number(svc.price) : 0
+                            inc += b.packagePrice || 0
                         }
                         if (!b.paid && !b.free) unp++
                     }
@@ -140,8 +149,11 @@
                 var b = Store.findById(state.bookings, id)
                 if (!b) return
                 isEditing.value = true; editId.value = id
-                bkPhone.value = b.customerPhone; bkService.value = b.serviceId
-                bkBarber.value = b.barberId; bkDate.value = b.date
+                bkPhone.value = b.customerPhone
+                bkName.value = b.customerName || ''
+                bkPackage.value = b.packageId || ''
+                bkPayMethod.value = b.payMethod || ''
+                bkDate.value = b.date
                 bkTime.value = b.time; bkNote.value = b.note || ''
                 go('bookingScreen')
             }
@@ -256,12 +268,21 @@
             function bookForCust() {
                 isEditing.value = false; editId.value = null
                 bkPhone.value = custDetTargetPhone.value
-                bkService.value = ''; bkBarber.value = ''; bkDate.value = Utils.todayStr(); bkTime.value = '09:00'; bkNote.value = ''
+                bkName.value = custDetName.value || ''
+                bkPackage.value = ''; bkPayMethod.value = ''; bkDate.value = Utils.todayStr(); bkTime.value = '09:00'; bkNote.value = ''
                 go('bookingScreen')
             }
 
             // Booking Form
-            var bkPhone = Vue.ref(''), bkService = Vue.ref(''), bkBarber = Vue.ref('')
+            var packages = [
+                { id: 'basic', name: 'Basic Package', desc: 'Potong rambut + keramas + styling', price: 60000 },
+                { id: 'premium', name: 'Premium Package', desc: 'Potong rambut + keramas + styling + hair spa + cukur jenggot', price: 80000 },
+                { id: 'vip', name: 'VIP Grooming Package', desc: 'Potong rambut + keramas + styling + facial + hair spa + face relax + cukur jenggot', price: 130000 },
+                { id: 'colour_basic', name: 'Hair Colour Basic', desc: 'Bleaching 1x + Pewarnaan Rambut (1 Warna)', price: 100000 },
+                { id: 'colour_premium', name: 'Hair Colour Premium', desc: 'Bleaching + pewarnaan rambut 2x + hair treatment', price: 170000 }
+            ]
+            var bkPhone = Vue.ref(''), bkName = Vue.ref(''), bkPackage = Vue.ref('')
+            var bkPayMethod = Vue.ref('')
             var bkDate = Vue.ref(Utils.todayStr()), bkTime = Vue.ref('09:00'), bkNote = Vue.ref('')
             var isEditing = Vue.ref(false), editId = Vue.ref(null)
 
@@ -274,18 +295,32 @@
 
             var bookLink = Vue.computed(function () { return Store.generateBookingLink() })
 
-            function submitBook() {
-                if (!bkPhone.value || !bkService.value || !bkBarber.value || !bkDate.value || !bkTime.value) {
-                    Store.showToast('Lengkapi semua field')
-                    return
+            function getPkgById(id) {
+                for (var i = 0; i < packages.length; i++) {
+                    if (packages[i].id === id) return packages[i]
                 }
+                return null
+            }
+
+            function submitBook() {
+                if (!bkPhone.value) { Store.showToast('Isi nomor HP pelanggan'); return }
+                if (!bkPackage.value) { Store.showToast('Pilih paket layanan'); return }
+                if (!bkPayMethod.value) { Store.showToast('Pilih metode pembayaran'); return }
+                if (!bkDate.value) { Store.showToast('Pilih tanggal'); return }
+                if (!bkTime.value) { Store.showToast('Pilih jam'); return }
+                var pkg = getPkgById(bkPackage.value)
+                var payLabel = ''
+                for (var i = 0; i < payMethods.length; i++) {
+                    if (payMethods[i].id === bkPayMethod.value) { payLabel = payMethods[i].label; break }
+                }
+                var bkData = { customerName: bkName.value, customerPhone: bkPhone.value, packageId: pkg.id, packageName: pkg.name, packageDesc: pkg.desc, packagePrice: pkg.price, payMethod: bkPayMethod.value, payLabel: payLabel, barberId: '', date: bkDate.value, time: bkTime.value, note: bkNote.value }
                 if (isEditing.value) {
-                    Store.updateBooking(editId.value, { customerPhone: bkPhone.value, serviceId: bkService.value, barberId: bkBarber.value, date: bkDate.value, time: bkTime.value, note: bkNote.value })
+                    Store.updateBooking(editId.value, bkData)
                     isEditing.value = false; editId.value = null
                     go('dashboardScreen')
                 } else {
-                    Store.addBooking({ customerPhone: bkPhone.value, serviceId: bkService.value, barberId: bkBarber.value, date: bkDate.value, time: bkTime.value, note: bkNote.value })
-                    bkPhone.value = ''; bkService.value = ''; bkBarber.value = ''
+                    Store.addBooking(bkData)
+                    bkPhone.value = ''; bkName.value = ''; bkPackage.value = ''; bkPayMethod.value = ''
                     bkDate.value = Utils.todayStr(); bkTime.value = '09:00'; bkNote.value = ''
                     go('dashboardScreen')
                 }
@@ -465,7 +500,13 @@
             function logout() { Store.logout() }
 
             function doUpdatePay(id, paid, method) {
+                var label = ''
+                for (var i = 0; i < payMethods.length; i++) {
+                    if (payMethods[i].id === method) { label = payMethods[i].label; break }
+                }
                 Store.updateBookingPayment(id, paid, method)
+                var bk = Store.findById(state.bookings, id)
+                if (bk) { bk.payLabel = label || bk.payLabel || '' }
                 if (state.currentScreen === 'reportsScreen') calcReport()
                 if (state.currentScreen === 'scheduleScreen') loadSchedule()
                 if (state.currentScreen === 'dashboardScreen') calcDashboard()
@@ -478,13 +519,24 @@
                 if (el) { el.textContent = 'Error: ' + (err.message || err); el.classList.remove('hidden') }
             })
 
-            var payMethods = ['Tunai', 'Transfer', 'QRIS', 'Debit', 'E-Wallet']
+            var payMethods = [
+                { id: 'tunai', label: 'Tunai', group: 'offline' },
+                { id: 'transfer_bca', label: 'Transfer Bank BCA', group: 'online' },
+                { id: 'transfer_mandiri', label: 'Transfer Bank Mandiri', group: 'online' },
+                { id: 'transfer_bri', label: 'Transfer Bank BRI', group: 'online' },
+                { id: 'transfer_bni', label: 'Transfer Bank BNI', group: 'online' },
+                { id: 'gopay', label: 'GoPay', group: 'online' },
+                { id: 'ovo', label: 'OVO', group: 'online' },
+                { id: 'dana', label: 'DANA', group: 'online' },
+                { id: 'shopeepay', label: 'ShopeePay', group: 'online' },
+                { id: 'seabank', label: 'SeaBank', group: 'online' }
+            ]
             var reportPayFilter = Vue.ref('all')
 
             var reportUnpaidFilt = Vue.computed(function () {
                 var list = reportData.value.unpaidList || []
                 if (reportPayFilter.value === 'all') return list
-                return list.filter(function (b) { return (b.method || 'Tunai') === reportPayFilter.value })
+                return list.filter(function (b) { return (b.payLabel || 'Tunai') === reportPayFilter.value })
             })
 
             return {
@@ -497,7 +549,7 @@
                 waitingList: waitingList, doComplete: doComplete, doCancel: doCancel, doDelete: doDelete,
                 doShare: doShare, doTogglePaid: doTogglePaid, editBook: editBook,
                 schedDate: schedDate, schedList: schedList, loadSchedule: loadSchedule,
-                stBadge: stBadge, svcName: svcName, barName: barName,
+                stBadge: stBadge, svcName: svcName, barName: barName, bkPrice: bkPrice,
                 periods: periods, reportPeriod: reportPeriod, reportFrom: reportFrom, reportTo: reportTo,
                 reportShowCustom: reportShowCustom, reportData: reportData, setPeriod: setPeriod,
                 chartH: chartH, doExport: doExport,
@@ -505,7 +557,7 @@
                 custDetPhone: custDetPhone, custDetName: custDetName, custDetNote: custDetNote,
                 custDetVisit: custDetVisit, custDetLast: custDetLast, custDetStamps: custDetStamps,
                 custDetFree: custDetFree, custDetHist: custDetHist, saveCustDet: saveCustDet, bookForCust: bookForCust,
-                bkPhone: bkPhone, bkService: bkService, bkBarber: bkBarber,
+                bkPhone: bkPhone, bkName: bkName, bkPackage: bkPackage, bkPayMethod: bkPayMethod, packages: packages, payMethods: payMethods,
                 bkDate: bkDate, bkTime: bkTime, bkNote: bkNote, timeSlots: timeSlots,
                 isEditing: isEditing, bookLink: bookLink, submitBook: submitBook, copyLink: copyLink, shareWA: shareWA,
                 svcFormName: svcFormName, svcPrice: svcPrice, svcDuration: svcDuration, svcComm: svcComm, svcLoyalty: svcLoyalty,
